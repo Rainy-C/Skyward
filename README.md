@@ -141,7 +141,7 @@ not been verified.
 ## Installing Skyward
 
 Skyward needs an unlocked bootloader. Download the zip for your phone from
-[Releases](https://github.com/kirklin/skyward/releases), where each shows as the
+[the project's download server](https://pub-10b040d8497045ee912d221ff3d1dce6.r2.dev/skyward/), where each shows as the
 phone's model and codename, such as Xiaomi 17 Ultra (nezha). Check it against
 `SHA256SUMS`, unzip it, and flash the image inside to the recovery partition of
 the slot the phone runs from, with the phone in fastboot mode:

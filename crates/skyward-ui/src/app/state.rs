@@ -202,8 +202,12 @@ impl Default for State {
             language_chosen: false,
             dark: false,
             brightness: SLIDER_START,
-            // Two minutes.
-            screen_off: 3,
+            // Never, where the recovery is: it saves nothing worth saving by
+            // going dark, and a panel that blanks takes its touch controller
+            // down with it. On a phone whose controller the kernel suspends
+            // that way and does not wake again, the screen goes black and no
+            // touch is left to bring it back.
+            screen_off: 6,
             follow_system_zone: true,
             time_zone: listed(FIRST_ZONE).expect("the first zone is one listed"),
             system_zone: None,

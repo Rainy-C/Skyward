@@ -31,6 +31,12 @@ pub const MAPPED: &str = "userdata";
 pub const SHARED_STORAGE: &str = "/data/media";
 pub const SDCARD: &str = "/sdcard";
 
+/// Where the phone shows that storage under /storage, and the folder its
+/// own /sdcard is a way to: /storage/emulated/0 holding the owner's files,
+/// /storage/self/primary leading to it.
+pub const EMULATED: &str = "/storage/emulated/0";
+pub const SELF: &str = "/storage/self";
+
 /// The phone's owner, the first of its users.
 const OWNER: u32 = 0;
 
@@ -163,16 +169,38 @@ pub fn reach_unmounted(keys: Option<&KeyMint>) -> Result<Reached> {
 /// Show the owner's shared storage at /sdcard; shown already, it stays.
 fn show_owner_storage() -> Result<()> {
     let at = Path::new(SDCARD);
-    if mount::is_mount_point(at)? {
-        return Ok(());
+    if !mount::is_mount_point(at)? {
+        mount::bind(&Path::new(SHARED_STORAGE).join(OWNER.to_string()), at)?;
     }
-    mount::bind(&Path::new(SHARED_STORAGE).join(OWNER.to_string()), at)
+    show_android_storage()
+}
+
+/// The same storage under /storage, where a program that knows it only by
+/// the name the phone gives it there looks: /storage/emulated/0 holding the
+/// owner's files, and /storage/self/primary leading to it. Without them
+/// /storage is the empty folder the ramdisk made, and a folder reached
+/// through it lists nothing.
+fn show_android_storage() -> Result<()> {
+    let emulated = Path::new(EMULATED);
+    std::fs::create_dir_all(emulated).with_context(|| format!("make {}", emulated.display()))?;
+    if !mount::is_mount_point(emulated)? {
+        mount::bind(Path::new(SDCARD), emulated)?;
+    }
+    let self_dir = Path::new(SELF);
+    std::fs::create_dir_all(self_dir).with_context(|| format!("make {}", self_dir.display()))?;
+    let primary = self_dir.join("primary");
+    if std::fs::symlink_metadata(&primary).is_err() {
+        std::os::unix::fs::symlink(EMULATED, &primary)
+            .with_context(|| format!("link {} to {EMULATED}", primary.display()))?;
+    }
+    Ok(())
 }
 
 /// Close what opening the partition opened, where the recovery opened it:
-/// /sdcard, the partition's mount, and the device it is read through.
+/// /storage/emulated/0, /sdcard, the partition's mount, and the device it is
+/// read through.
 pub fn close() -> Result<()> {
-    for at in [SDCARD, MOUNT] {
+    for at in [EMULATED, SDCARD, MOUNT] {
         if mount::is_mount_point(Path::new(at))? {
             mount::umount(Path::new(at))?;
         }

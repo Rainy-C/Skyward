@@ -1722,7 +1722,7 @@ impl<'a> Pages<'a> {
         let mut shown = false;
         if panel.is_some() {
             // A display turned off comes on again with a frame drawn for it.
-            if self.app.take_dirty() || !self.surface.is_on() {
+            if self.app.take_dirty() || !self.surface.is_on() || self.blanked {
                 let t0 = Instant::now();
                 self.app.compose(&mut self.screen, &self.fonts, &self.info, &self.shown_clock, now);
                 self.surface.present(&self.screen)?;
@@ -1754,17 +1754,13 @@ impl<'a> Pages<'a> {
             // refresh.
             self.surface.speed_up()?;
             self.rested_at = None;
-        } else if self.surface.is_on() {
-            // With the backlight off, the panel rests, and the touch
-            // controller following it stops drawing power.
-            self.surface.rest()?;
-            self.rested_at = Some(Instant::now());
-        } else if self.rested_at.is_some_and(|at| at.elapsed() >= REST) {
-            // Rested long enough, the display goes off: the panel and the
-            // display processor feeding it stop drawing power.
-            self.surface.turn_off()?;
-            self.rested_at = None;
         }
+        // The panel keeps drawing, black and behind a backlight at 0, rather
+        // than resting: the kernel tells the touch controller of a panel
+        // that rests, and on this phone the controller does not come back
+        // from that with a finger. A recovery gains nothing by the few
+        // hundred milliwatts the panel would save, and a screen that no
+        // touch can light again loses everything.
         Ok((panel.is_some(), shown))
     }
 
@@ -2367,6 +2363,13 @@ impl Pages<'_> {
                 self.closed = opening.closed;
                 show_closed(&mut self.app, &self.closed)?;
                 follow_system_zone(&mut self.app, kept_time_zone()?.as_deref(), &self.info)?;
+                // As after an unlock: the page open while the data partition
+                // opened has yet to read its place.
+                let screen = self.app.screen();
+                if let Screen::Choose(place) = screen {
+                    let folder = self.app.state.folder(screen).path.clone();
+                    list_place(&mut self.app, place, folder)?;
+                }
             }
             decrypt::Ended::Opened(Err(why)) => {
                 skyward_sys::kmsg(&format!("the data partition stays closed: {why}"))?;
@@ -2382,6 +2385,13 @@ impl Pages<'_> {
             decrypt::Ended::Unlocked(Ok(still)) => {
                 self.closed = still;
                 show_closed(&mut self.app, &self.closed)?;
+                // The page open while the data partition opened has yet to
+                // read its place, or read it while it was closed.
+                let screen = self.app.screen();
+                if let Screen::Choose(place) = screen {
+                    let folder = self.app.state.folder(screen).path.clone();
+                    list_place(&mut self.app, place, folder)?;
+                }
             }
             decrypt::Ended::Unlocked(Err(why)) => {
                 skyward_sys::kmsg(&format!("what was entered did not open the user's files: {why}"))?;

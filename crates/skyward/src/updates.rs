@@ -7,7 +7,7 @@
 use anyhow::{Context, Result};
 use skyward_install::upgrade;
 use skyward_net::download::{self, Damaged, Failure, NoRoom, Progress, Refused, Sum};
-use skyward_net::github::{self, Build, Newest};
+use skyward_net::feed::{self, Build, Newest};
 use skyward_net::http::{self, Servers};
 use skyward_net::reach::{self, Reach};
 use skyward_net::release::{self, Installed, Release, Unanswered};
@@ -138,7 +138,7 @@ impl Worker {
                 Task::CheckSkyward { probe, codename } => {
                     let a = http::agent(servers.clone());
                     *using.lock().expect("the agent is not held by a thread that panicked") = Some(a.clone());
-                    let answer = github::ask(&a, &codename, skyward_info::VERSION).map_err(|e| unanswered(&e, github::LATEST, &probe, &servers));
+                    let answer = feed::ask(&a, &codename, skyward_info::VERSION).map_err(|e| unanswered(&e, feed::LATEST, &probe, &servers));
                     tell(Event::SkywardChecked(answer));
                 }
                 // GitHub's API hands the zip out at a short-lived address
@@ -148,7 +148,7 @@ impl Worker {
                 Task::UpdateSkyward { build, codename, path } => {
                     let a = http::agent(servers.clone());
                     *using.lock().expect("the agent is not held by a thread that panicked") = Some(a.clone());
-                    let located = github::locate(&a, &build.url, skyward_info::VERSION)
+                    let located = feed::locate(&a, &build.url, skyward_info::VERSION)
                         .inspect_err(|e| {
                             let _ = skyward_sys::kmsg(&format!("asking GitHub where {} is: {e:#}", build.name));
                         })
@@ -159,7 +159,7 @@ impl Worker {
                             return Again::Retry;
                         }
                         located_again = true;
-                        match github::locate(a, &build.url, skyward_info::VERSION) {
+                        match feed::locate(a, &build.url, skyward_info::VERSION) {
                             Ok(fresh) => Again::From(build.sources(Some(fresh))),
                             Err(e) => {
                                 let _ = skyward_sys::kmsg(&format!("asking GitHub again where {} is: {e:#}", build.name));

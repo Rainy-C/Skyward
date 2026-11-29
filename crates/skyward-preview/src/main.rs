@@ -3,7 +3,7 @@ use skyward_config::DeviceConfig;
 use skyward_info::{Battery, Boot, Charge, Cpu, DeviceInfo, PatchLevel, Storage};
 use skyward_install::{Failure, Filesystem, ImageKind, Outcome, Place as FlashPlace, Ramdisk, Reflash, Refusal, Stage, Target as FlashTarget};
 use skyward_net::download::{Failure as DownloadFailure, Progress};
-use skyward_net::github::{Build, Newest};
+use skyward_net::feed::{Build, Newest};
 use skyward_net::reach::Reach;
 use skyward_net::release::{Release, Unanswered};
 use skyward_net::supplicant::Security;
@@ -1531,8 +1531,8 @@ fn skyward_newest() -> Newest {
         newer: true,
         build: Some(Build {
             name: "skyward-v0.1.4-nezha-OS4.0.4.0.XPACNXM.zip".into(),
-            url: "https://api.github.com/repos/kirklin/skyward/releases/assets/719751747".into(),
-            link: "https://github.com/kirklin/skyward/releases/download/v0.1.4/skyward-v0.1.4-nezha-OS4.0.4.0.XPACNXM.zip".into(),
+            url: "https://pub-10b040d8497045ee912d221ff3d1dce6.r2.dev/skyward/skyward-v0.1.4-nezha-OS4.0.4.0.XPACNXM.zip".into(),
+            link: "https://pub-10b040d8497045ee912d221ff3d1dce6.r2.dev/skyward/skyward-v0.1.4-nezha-OS4.0.4.0.XPACNXM.zip".into(),
             size: 43_145_196,
             sha256: "9f6165079529418d8f6635beddfdd9abf9a70c89d69eb467a9922b0db69bfaf1".into(),
         }),

@@ -150,7 +150,7 @@ mod tests {
 
     #[test]
     fn a_phone_is_found_by_its_codename() {
-        assert_eq!(newest(ANSWERED, "warsaw", "0.5.0").unwrap().build.is_some(), true);
+        assert!(newest(ANSWERED, "warsaw", "0.5.0").unwrap().build.is_some());
         assert_eq!(newest(ANSWERED, "nezha", "0.5.0").unwrap().build, None, "a phone the release has no zip for");
         assert_eq!(newest(ANSWERED, "wars", "0.5.0").unwrap().build, None, "the start of a codename");
     }

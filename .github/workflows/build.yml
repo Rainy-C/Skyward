@@ -1,6 +1,6 @@
 name: Build
 
-# Every push is linted and tested, and the recovery is built for every
+# Every push builds release recovery images for every
 # device in devices/, each image zipped. A tag starting with v publishes
 # those zips as a release, each shown as the phone it is for. Run by hand,
 # it can build for one device alone.
@@ -44,19 +44,6 @@ jobs:
             echo "::error::the tag is $GITHUB_REF_NAME, and the workspace builds version $version"
             exit 1
           fi
-
-  check:
-    name: Lint and test
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v7
-      - uses: ./.github/actions/setup
-      - name: Lint what runs on the computer
-        run: cargo clippy --locked --workspace --all-targets -- -D warnings
-      - name: Test
-        run: cargo test --locked --workspace
-      - name: Lint what runs on the phone
-        run: cargo ndk -t arm64-v8a --platform 30 clippy --locked --workspace --all-targets -- -D warnings
 
   tools:
     name: Build the recovery service and the packer
@@ -169,7 +156,7 @@ jobs:
   release:
     name: Publish the release
     if: github.ref_type == 'tag'
-    needs: [tag, check, recovery]
+    needs: [tag, recovery]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

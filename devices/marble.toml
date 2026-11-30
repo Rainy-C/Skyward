@@ -1,0 +1,35 @@
+# Experimental device profile. Recovery hardware behavior requires on-device validation.
+[device]
+codename = "marble"
+brand = "Redmi"
+model = "Redmi Note 12 Turbo"
+ab = true
+soc = { hans = "第二代骁龙 7+ 移动平台", hant = "Snapdragon 7+ Gen 2 行動平台", en = "Snapdragon 7+ Gen 2 Mobile Platform" }
+os_version_prop = "ro.mi.os.version.incremental"
+
+[display]
+width = 1080
+height = 2400
+density = 440
+
+[modules]
+sources = ["vendor_boot", "vendor_dlkm", "vendor", "system_dlkm"]
+load = ["goodix_core", "goodix_3626"]
+
+[touch]
+writes = [{ path = "/sys/class/touch/touch_dev/enable_touch_raw", value = "0" }]
+
+[firmware]
+partition = "modem"
+
+[partitions]
+mounted = ["persist"]
+
+[backup]
+efs = ["modemst1", "modemst2", "fsg"]
+efs_optional = ["fsc", "persist"]
+
+[stock]
+version = "OS3.0.5.0.VMRCNXM"
+image = "https://github.com/Rainy-C/Skyward/releases/download/stock-marble-OS3.0.5.0.VMRCNXM/recovery.img"
+recovery = "707cc936e55169fcfc208b4faa92bea27310067b1cfebd6d8965ba2ffe400303"

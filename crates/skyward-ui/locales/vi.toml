@@ -914,6 +914,7 @@ data_holds_locked = "Ứng dụng và dữ liệu của ứng dụng, tài kho�
 media_holds = "Ảnh, video, tệp tải xuống và các tệp khác của bạn, không gồm thư mục Android và Skyward/backups"
 media_holds_locked = "Ảnh, video, tệp tải xuống và các tệp khác của bạn, không gồm thư mục Android và Skyward/backups. Hãy giải mã trước"
 modem_holds = "IMEI, cài đặt modem và dữ liệu hiệu chỉnh cảm biến"
+modem_firmware_holds = "Phân vùng modem và modem_firmware của khe hiện tại, nếu có"
 save_to = "Lưu vào"
 free = "Còn trống {free}"
 free_unknown = "Không rõ dung lượng trống"
@@ -1236,6 +1237,7 @@ system = "Phân vùng hệ thống"
 data = "Phân vùng data"
 media = "Bộ nhớ trong"
 modem = "Modem và EFS"
+modem_firmware = "Firmware modem"
 
 [usb_drive]
 unreadable = "Không đọc được ổ USB này"

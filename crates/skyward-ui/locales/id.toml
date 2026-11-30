@@ -908,6 +908,7 @@ data_holds_locked = "Aplikasi beserta datanya, akun, dan setelan, termasuk folde
 media_holds = "Foto, video, unduhan, dan file Anda lainnya, tanpa folder Android dan Skyward/backups"
 media_holds_locked = "Foto, video, unduhan, dan file Anda lainnya, tanpa folder Android dan Skyward/backups. Dekripsi dulu"
 modem_holds = "IMEI, setelan modem, dan kalibrasi sensor"
+modem_firmware_holds = "Partisi modem dan modem_firmware pada slot saat ini, jika ada"
 save_to = "Simpan ke"
 free = "{free} kosong"
 free_unknown = "Ruang kosong tidak diketahui"
@@ -1229,6 +1230,7 @@ system = "Partisi sistem"
 data = "Partisi data"
 media = "Penyimpanan internal"
 modem = "Modem dan EFS"
+modem_firmware = "Firmware modem"
 
 [usb_drive]
 unreadable = "Drive USB ini tidak dapat dibaca"

@@ -926,6 +926,7 @@ data_holds_locked = "Приложения и их данные, аккаунты
 media_holds = "Фото, видео, загрузки и другие ваши файлы, без папок Android и Skyward/backups"
 media_holds_locked = "Фото, видео, загрузки и другие ваши файлы, без папок Android и Skyward/backups. Нужна расшифровка"
 modem_holds = "IMEI, настройки модема и калибровка датчиков"
+modem_firmware_holds = "Разделы modem и modem_firmware текущего слота, если имеются"
 save_to = "Сохранить в"
 free = "Свободно {free}"
 free_unknown = "Свободное место неизвестно"
@@ -1250,6 +1251,7 @@ system = "Системные разделы"
 data = "Раздел data"
 media = "Внутренняя память"
 modem = "Модем и EFS"
+modem_firmware = "Прошивка модема"
 
 [usb_drive]
 unreadable = "Не удалось прочитать этот USB-накопитель"

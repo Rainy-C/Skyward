@@ -44,7 +44,7 @@ const BOOT: [&str; 8] = ["boot", "init_boot", "vendor_boot", "dtbo", "vbmeta", "
 /// and of internal storage, which take longest. The data partition's go
 /// first, the users' own folders in internal storage being among what
 /// they are put back into.
-const RESTORE_ORDER: [Part; 5] = [Part::Boot, Part::System, Part::Efs, Part::Data, Part::Media];
+const RESTORE_ORDER: [Part; 6] = [Part::Boot, Part::System, Part::ModemFirmware, Part::Efs, Part::Data, Part::Media];
 
 /// Internal storage, from the data partition.
 const STORAGE: &str = "media";
@@ -122,7 +122,7 @@ fn storage_skipped() -> Skipped {
 
 pub struct BackupTask {
     /// Which of [`Part::ALL`] to take.
-    pub parts: [bool; 5],
+    pub parts: [bool; 6],
     /// The folder of backups at the place chosen; this one goes into a
     /// folder of its own there, called `stamp`.
     pub into: PathBuf,
@@ -149,11 +149,12 @@ pub struct BackupTask {
 }
 
 pub struct RestoreTask {
+    pub system: Option<String>,
     pub efs: Vec<String>,
     pub efs_optional: Vec<String>,
     pub folder: PathBuf,
     /// Which of [`Part::ALL`] to restore.
-    pub parts: [bool; 5],
+    pub parts: [bool; 6],
     pub device: String,
     /// The Android the phone's system is, as its release reads.
     pub android: Option<String>,
@@ -391,10 +392,57 @@ fn efs_sources(required: &[String], optional: &[String]) -> Result<Vec<(String, 
     Ok(sources)
 }
 
+fn modem_firmware_sources(slot: Slot) -> Result<Vec<(String, PathBuf, u64)>> {
+    fn probe(name: &str) -> Result<Option<(String, PathBuf, (u32, u32))>> {
+        let path = partition(name);
+        match fs::symlink_metadata(&path) {
+            Ok(_) => {
+                let dev = skyward_block::devnum(&path).with_context(|| format!("resolve modem firmware {name}"))?;
+                Ok(Some((name.to_string(), path, dev)))
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(e).with_context(|| format!("locate modem firmware {name}")),
+        }
+    }
+
+    let mut sources = Vec::new();
+    let mut devices = BTreeSet::new();
+    let other = if slot.suffix() == "_a" { "_b" } else { "_a" };
+    for base in ["modem", "modem_firmware"] {
+        let active = probe(&format!("{base}{}", slot.suffix()))?;
+        let shared = probe(base)?;
+        let selected = match (active, shared) {
+            (Some(active), Some(shared)) => {
+                ensure!(active.2 == shared.2, "ambiguous modem firmware partition {base}: both slot-specific and shared devices exist");
+                Some(active)
+            }
+            (Some(active), None) => Some(active),
+            (None, shared) => {
+                ensure!(probe(&format!("{base}{other}"))?.is_none(), "missing active-slot modem firmware partition {base}{}", slot.suffix());
+                shared
+            }
+        };
+        if let Some((name, path, dev)) = selected {
+            if !devices.insert(dev) {
+                skyward_sys::kmsg(&format!("modem firmware {name}: duplicate block device skipped"))?;
+                continue;
+            }
+            let size = skyward_block::size_bytes(&path).with_context(|| format!("measure modem firmware {name}"))?;
+            ensure!(size > 0, "modem firmware partition {name} has zero bytes");
+            skyward_sys::kmsg(&format!("modem firmware {name}: {size} bytes at {}", path.display()))?;
+            sources.push((name, path, size));
+        } else {
+            skyward_sys::kmsg(&format!("modem firmware partition {base} is absent"))?;
+        }
+    }
+    ensure!(!sources.is_empty(), "no modem firmware partitions found");
+    Ok(sources)
+}
+
 fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<PathBuf> {
     let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
-    let [boot, system, data, media, efs] = t.parts;
-    if system {
+    let [boot, system, data, media, efs, modem_firmware] = t.parts;
+    if system || modem_firmware {
         no_update()?;
     }
     let skipped = data_skipped(&t.skipped, FORMAT);
@@ -434,6 +482,11 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<Pa
     if efs {
         for (name, device, size) in efs_sources(&t.efs, &t.efs_optional)? {
             plan.push((Part::Efs, name, Source::Block(device), size));
+        }
+    }
+    if modem_firmware {
+        for (name, device, size) in modem_firmware_sources(slot)? {
+            plan.push((Part::ModemFirmware, name, Source::Block(device), size));
         }
     }
     ensure!(!plan.is_empty(), "nothing to back up");
@@ -493,14 +546,18 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<Pa
             }
             if *part == Part::Efs {
                 skyward_sys::kmsg(&format!("EFS backup {name}: read {} bytes, stored {} bytes in {} files", stored.size, stored.stored, stored.files.len()))?;
+            } else if *part == Part::ModemFirmware {
+                skyward_sys::kmsg(&format!("modem firmware backup {name}: read {} bytes, stored {} bytes in {} files", stored.size, stored.stored, stored.files.len()))?;
             }
             items.push(Item { part: *part, name: name.clone(), stored });
         }
-        for (k, item) in items.iter().enumerate().filter(|(_, item)| t.verify || item.part == Part::Efs) {
+        for (k, item) in items.iter().enumerate().filter(|(_, item)| t.verify || matches!(item.part, Part::Efs | Part::ModemFirmware)) {
             let mut telling = Telling::new(tell, k, item.stored.size, true);
             check(&folder, &item.stored, cancel, &mut telling).with_context(|| format!("check {}", item.name))?;
             if item.part == Part::Efs {
                 skyward_sys::kmsg(&format!("EFS backup {}: SHA-256 verification passed", item.name))?;
+            } else if item.part == Part::ModemFirmware {
+                skyward_sys::kmsg(&format!("modem firmware backup {}: SHA-256 verification passed", item.name))?;
             }
         }
         let data_key = if data { Some(data_key()?) } else { None };
@@ -583,16 +640,24 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
         let expected_names: BTreeSet<&str> = expected.iter().map(|(name, _, _)| name.as_str()).collect();
         ensure!(actual == expected_names, "EFS partition set does not match this phone: backup {actual:?}, phone {expected_names:?}");
     }
+    if t.parts[index(Part::ModemFirmware)] {
+        ensure!(manifest.slot == slot.suffix(), "modem firmware must be restored to its original slot");
+        ensure!(manifest.system.as_deref().is_some_and(|was| !was.is_empty() && Some(was) == t.system.as_deref()), "modem firmware restore requires the same known system version");
+        let expected = modem_firmware_sources(slot)?;
+        let actual: BTreeSet<&str> = items.iter().filter(|i| i.part == Part::ModemFirmware).map(|i| i.name.as_str()).collect();
+        let expected_names: BTreeSet<&str> = expected.iter().map(|(name, _, _)| name.as_str()).collect();
+        ensure!(actual == expected_names, "modem firmware partition set does not match this phone: backup {actual:?}, phone {expected_names:?}");
+    }
     items.sort_by_key(|i| RESTORE_ORDER.iter().position(|&p| p == i.part));
     // All that can be seen before anything is written.
     let system = items.iter().any(|i| i.part == Part::System);
-    if system || items.iter().any(|i| i.part == Part::Boot) {
+    if system || items.iter().any(|i| matches!(i.part, Part::Boot | Part::ModemFirmware)) {
         no_update()?;
     }
     let sizes = if system { skyward_vab::slot_sizes(slot)? } else { Vec::new() };
     for item in &items {
         match item.part {
-            Part::Boot | Part::Efs => {
+            Part::Boot | Part::Efs | Part::ModemFirmware => {
                 if item.part == Part::Boot {
                     ensure!(BOOT.contains(&item.name.as_str()), "unknown boot partition {}", item.name);
                 }
@@ -631,7 +696,7 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
         let mut telling = Telling::new(tell, k, item.stored.size, true);
         check(&t.folder, &item.stored, cancel, &mut telling).with_context(|| format!("check {}", item.name))?;
     }
-    for item in items.iter().filter(|i| matches!(i.part, Part::Boot | Part::Efs)) {
+    for item in items.iter().filter(|i| matches!(i.part, Part::Boot | Part::Efs | Part::ModemFirmware)) {
         let device = target(item, slot);
         for point in mount::points_of(skyward_block::devnum(&device)?)? {
             mount::umount(&point).with_context(|| format!("{} is in use at {}", device.display(), point.display()))?;
@@ -651,7 +716,7 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
     let mut unmade = Vec::new();
     for (k, item) in items.iter().enumerate() {
         match item.part {
-            Part::Boot | Part::Efs => {
+            Part::Boot | Part::Efs | Part::ModemFirmware => {
                 let mut telling = Telling::new(tell, k, item.stored.size * 2, false);
                 write_image(&target(item, slot), &t.folder, &item.stored, &mut telling)?;
             }
@@ -788,7 +853,7 @@ fn empty_apps_folders(storage: &Path) -> Result<()> {
 /// The partition a part of a backup goes back to.
 fn target(item: &Item, slot: Slot) -> PathBuf {
     match item.part {
-        Part::Efs => partition(&item.name),
+        Part::Efs | Part::ModemFirmware => partition(&item.name),
         _ => partition(&format!("{}{}", item.name, slot.suffix())),
     }
 }

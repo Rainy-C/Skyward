@@ -908,6 +908,7 @@ data_holds_locked = "アプリとそのデータ、アカウント、設定（�
 media_holds = "写真、動画、ダウンロードしたファイルなどの個人ファイル（Android フォルダと Skyward/backups フォルダは除く）"
 media_holds_locked = "写真、動画、ダウンロードしたファイルなどの個人ファイル（Android フォルダと Skyward/backups フォルダは除く）。先に復号してください"
 modem_holds = "IMEI、モデムの設定、センサーのキャリブレーション"
+modem_firmware_holds = "現在のスロットの modem、modem_firmware パーティション（存在する場合）"
 save_to = "保存先"
 free = "空き {free}"
 free_unknown = "空き容量不明"
@@ -1229,6 +1230,7 @@ system = "システムパーティション"
 data = "data パーティション"
 media = "内部ストレージ"
 modem = "モデムと EFS"
+modem_firmware = "モデムファームウェア"
 
 [usb_drive]
 unreadable = "この USB ドライブは読み取れません"

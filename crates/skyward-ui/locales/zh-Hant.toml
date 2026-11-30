@@ -908,6 +908,7 @@ data_holds_locked = "應用程式及其資料、帳戶和設定，包括內部�
 media_holds = "相片、影片、下載的檔案等個人檔案，不包括 Android 和 Skyward/backups 資料夾"
 media_holds_locked = "相片、影片、下載的檔案等個人檔案，不包括 Android 和 Skyward/backups 資料夾，需先完成「解密」"
 modem_holds = "IMEI、基頻設定和感應器校正資料"
+modem_firmware_holds = "備份目前槽位的 modem、modem_firmware 及存在的共用韌體分割區"
 save_to = "存放位置"
 free = "剩餘 {free}"
 free_unknown = "無法讀取剩餘空間"
@@ -1229,6 +1230,7 @@ system = "系統分割區"
 data = "data 分割區"
 media = "內部儲存空間"
 modem = "基頻與 EFS"
+modem_firmware = "基頻韌體"
 
 [usb_drive]
 unreadable = "無法讀取這個 USB 隨身碟"

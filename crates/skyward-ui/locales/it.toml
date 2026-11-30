@@ -920,6 +920,7 @@ data_holds_locked = "App e relativi dati, account e impostazioni, con la cartell
 media_holds = "Foto, video, download e gli altri tuoi file, senza le cartelle Android e Skyward/backups"
 media_holds_locked = "Foto, video, download e gli altri tuoi file, senza le cartelle Android e Skyward/backups. Prima decripta"
 modem_holds = "IMEI, impostazioni del modem e calibrazione dei sensori"
+modem_firmware_holds = "Partizioni modem e modem_firmware dello slot corrente, se presenti"
 save_to = "Salva in"
 free = "{free} liberi"
 free_unknown = "Spazio libero sconosciuto"
@@ -1243,6 +1244,7 @@ system = "Partizioni di sistema"
 data = "Partizione data"
 media = "Memoria interna"
 modem = "Modem ed EFS"
+modem_firmware = "Firmware del modem"
 
 [usb_drive]
 unreadable = "Impossibile leggere questa unità USB"

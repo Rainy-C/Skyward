@@ -926,6 +926,7 @@ data_holds_locked = "Aplikacje i ich dane, konta i ustawienia, z folderem Androi
 media_holds = "Zdjęcia, filmy, pobrane pliki i inne twoje pliki, bez folderów Android i Skyward/backups"
 media_holds_locked = "Zdjęcia, filmy, pobrane pliki i inne twoje pliki, bez folderów Android i Skyward/backups. Najpierw odszyfruj"
 modem_holds = "IMEI, ustawienia modemu i kalibracja czujników"
+modem_firmware_holds = "Partycje modem i modem_firmware bieżącego slotu, jeśli istnieją"
 save_to = "Zapisz w"
 free = "Wolne {free}"
 free_unknown = "Wolne miejsce nieznane"
@@ -1250,6 +1251,7 @@ system = "Partycje systemowe"
 data = "Partycja data"
 media = "Pamięć wewnętrzna"
 modem = "Modem i EFS"
+modem_firmware = "Oprogramowanie modemu"
 
 [usb_drive]
 unreadable = "Nie można odczytać tego dysku USB"

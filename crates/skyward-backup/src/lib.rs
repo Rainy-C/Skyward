@@ -43,10 +43,11 @@ pub enum Part {
     /// The baseband's settings with the phone's own identity, and the
     /// sensors' calibration.
     Efs,
+    ModemFirmware,
 }
 
 impl Part {
-    pub const ALL: [Part; 5] = [Part::Boot, Part::System, Part::Data, Part::Media, Part::Efs];
+    pub const ALL: [Part; 6] = [Part::Boot, Part::System, Part::Data, Part::Media, Part::Efs, Part::ModemFirmware];
 }
 
 /// What a backup holds.
@@ -75,7 +76,8 @@ pub struct Manifest {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Item {
     pub part: Part,
-    /// The partition's name without its slot's suffix, `data`, or `media`.
+    /// The partition's name without its slot's suffix, except modem firmware
+    /// which records the exact physical partition name, or `data` or `media`.
     pub name: String,
     #[serde(flatten)]
     pub stored: store::Stored,
@@ -117,7 +119,7 @@ impl Manifest {
     }
 
     /// Which of [`Part::ALL`] it holds.
-    pub fn parts(&self) -> [bool; 5] {
+    pub fn parts(&self) -> [bool; 6] {
         Part::ALL.map(|p| self.items.iter().any(|i| i.part == p))
     }
 
@@ -131,6 +133,15 @@ impl Manifest {
 mod tests {
     use super::*;
     use store::Stored;
+
+    #[test]
+    fn modem_firmware_is_an_independent_backup_part() {
+        let mut m = Manifest { format: FORMAT, device: "pandora".into(), made: 0, slot: "_a".into(), system: None, android: None, data_key: None, items: vec![] };
+        m.items.push(Item { part: Part::ModemFirmware, name: "modem_a".into(), stored: Stored { files: vec!["modem_a.img.000".into()], size: 4096, stored: 4096, compressed: false, sha256: "ab".repeat(32) } });
+        assert_eq!(m.parts(), [false, false, false, false, false, true]);
+        let text = toml::to_string(&m).unwrap();
+        assert_eq!(toml::from_str::<Manifest>(&text).unwrap(), m);
+    }
 
     #[test]
     fn an_empty_manifest_is_rejected() {
@@ -164,7 +175,7 @@ mod tests {
         };
         m.write(&at, Ownership::Kept).unwrap();
         assert_eq!(Manifest::read(&at).unwrap(), m);
-        assert_eq!(m.parts(), [true, false, true, true, false]);
+        assert_eq!(m.parts(), [true, false, true, true, false, false]);
         assert_eq!(m.size(), 100_663_296 + 4_500_000_000 + 20_000_000_000);
         std::fs::remove_dir_all(&at).unwrap();
     }
@@ -176,7 +187,7 @@ mod tests {
         let before = "format = 1\ndevice = \"ishtar\"\nmade = 1792561872\nslot = \"_b\"\nsystem = \"OS3.0.305.0.WMACNXM\"\ndata_key = \"0011\"\n\n[[items]]\npart = \"data\"\nname = \"data\"\nfiles = [\"data.tar.000\"]\nsize = 9\nstored = 9\ncompressed = false\nsha256 = \"ab\"\n";
         std::fs::write(at.join(MANIFEST), before).unwrap();
         let m = Manifest::read(&at).unwrap();
-        assert_eq!((m.format, m.android.as_deref(), m.parts()), (FORMAT_WITHOUT_STORAGE, None, [false, false, true, false, false]));
+        assert_eq!((m.format, m.android.as_deref(), m.parts()), (FORMAT_WITHOUT_STORAGE, None, [false, false, true, false, false, false]));
         std::fs::write(at.join(MANIFEST), before.replace("format = 1", "format = 3")).unwrap();
         let e = Manifest::read(&at).unwrap_err();
         assert!(e.to_string().ends_with("is in layout 3, which this recovery does not read"), "{e:#}");

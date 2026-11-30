@@ -52,6 +52,8 @@ merged, super and the logical partitions in it are not flashed.
 
 ### Backup and restore
 
+The backup page has six options for boot partitions, system partitions, data, internal storage, EFS, and modem firmware. The separate modem firmware option covers `modem` or `modem_firmware` partitions where present. DTBO is included with boot partitions.
+
 ![Back up the system, apps, photos and IMEI](slides/en/out/06-backup.png)
 
 ### File manager
@@ -107,14 +109,17 @@ merged, super and the logical partitions in it are not flashed.
 | Xiaomi 13 Ultra | `ishtar` | OS3.0.308.0.WMACNXM (Android 16) |
 | REDMI K60 Pro | `socrates` | OS4.0.0.24.XMKCNXM (Android 17) |
 
-### 🚧 Under construction
+### Recent builds in this repository
 
-These images are built from each phone's stock firmware and have not been tried
-on the phone. They set up the screen, touch, Wi-Fi and vibration. The programs that
-decrypting the data partition takes are read on the phone from the installed
-system's own init scripts and service descriptions; what is read has been checked
-against each model's stock firmware, and how those programs run on these models has
-not been verified.
+| Device | Codename | Build baseline | Validation |
+| --- | --- | --- | --- |
+| Redmi K90 Ultra | `warsaw` | `OS4.0.8.0.XHPCNXM` | Built, with on-device feedback |
+| Xiaomi 17 Pro | `pandora` | `OS4.0.8.0.XBLCNXM` | Built, with on-device EFS backup and checksum logs |
+| Redmi Note 12 Turbo | `marble` | `OS3.0.5.0.VMRCNXM` | Experimental build, awaiting on-device validation |
+
+### Other firmware baselines and experimental profiles
+
+The table records the stock firmware baselines of existing device profiles. On-device compatibility varies by model and firmware.
 
 | Device | Codename | Built on |
 | --- | --- | --- |
@@ -139,6 +144,8 @@ not been verified.
 | 🚧 REDMI K100 Pro Max | `songyuan` | OS4.0.4.0.XGNCNXM (Android 17) |
 
 ## Installing Skyward
+
+Test builds from this repository are available under **Artifacts** in [GitHub Actions](https://github.com/Rainy-C/Skyward/actions/workflows/build.yml).
 
 Skyward needs an unlocked bootloader. Download the zip for your phone from
 [the project's download server](https://pub-10b040d8497045ee912d221ff3d1dce6.r2.dev/skyward/), where each shows as the
@@ -212,87 +219,23 @@ misc, and restarting into recovery. Where the bootloader starts the slot again, 
 the 13 Ultra's can with a USB cable in, Skyward's program finds the request in misc
 at the next start and brings Skyward up before anything else.
 
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| [`crates/`](crates/) | Rust workspace for the recovery, UI, backup, decryption, dual boot, and packaging |
+| [`devices/`](devices/) | TOML device profiles named by codename |
+| [`resources/`](resources/) | Fonts and licenses included in recovery images |
+| [`assets/`](assets/) · [`slides/`](slides/) | README screenshots and feature illustrations |
+| [`docs/`](docs/) | Build and development guides |
+| [`.github/`](.github/) | GitHub Actions workflow and runner setup |
+
 ## Building
 
-Skyward builds with the version of Rust that `rust-toolchain.toml` names, with its
-`aarch64-linux-android` target, the Android NDK r29 and
-[cargo-ndk](https://github.com/bbqsrc/cargo-ndk). The recovery service is built for
-the phone, and the packer for the computer:
-
-```sh
-cargo ndk -t arm64-v8a --platform 30 build --release -p skyward
-cargo build --release -p skyward-pack
-```
-
-The second system's first program runs before any library is there to load, so it
-is built as a static program:
-
-```sh
-RUSTFLAGS="-C target-feature=+crt-static" cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
-```
-
-The packer takes the stock recovery partition out of the build's full update
-package on Xiaomi's server, reading only the part of the package the partition is
-in, and checks its SHA-256 against the device file:
-
-```sh
-target/release/skyward-pack stock --config devices/nezha.toml --out target/stock/nezha/recovery.img
-```
-
-Then it builds the image on top of it:
-
-```sh
-target/release/skyward-pack recovery \
-  --stock target/stock/nezha/recovery.img \
-  --binary target/aarch64-linux-android/release/skyward \
-  --system-init target/system-init/aarch64-linux-android/release/system-init \
-  --config devices/nezha.toml \
-  --font resources/fonts/MiSansVF.ttf \
-  --mono resources/fonts/KirkMono-Regular.ttf \
-  --mono-license resources/fonts/KirkMono-OFL.txt \
-  --out target/skyward-nezha.img
-```
-
-Tests and lints run on the computer; what runs only on the phone is linted for it:
-
-```sh
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-cargo ndk -t arm64-v8a --platform 30 clippy --workspace --all-targets -- -D warnings
-```
-
-The tests whose names start with `on_the_phone` make filesystems, mount them and
-set encryption keys, which only a phone does. With a phone in Skyward attached over
-adb, its data partition open, `cargo ndk` pushes each test program to the phone and
-runs it there, one test at a time:
-
-```sh
-cargo ndk -t arm64-v8a --platform 30 test -p skyward -p skyward-block -p skyward-files -p skyward-install -p skyward-mtp -p skyward-vab on_the_phone -- --test-threads=1
-```
-
-`skyward-preview` draws the pages on the computer, as PNG files, without a phone:
-each page whole, as a long screenshot shows it, in the states it can be in, and the
-screen at moments of touches and motion. `--lang` picks the language by a locale
-such as `en` or `zh-TW`:
-
-```sh
-cargo run --release -p skyward-preview -- target/preview --lang en
-```
-
-### Translations
-
-Each language's texts are one file in `crates/skyward-ui/locales`, named by its
-locale: `tr.toml`, `pt-BR.toml`. `en.toml` is the reference, with a comment on
-where each text shows. The build reads every file and stops on a text that is
-missing, or that names a value in braces the English text does not.
-
-To correct a translation, change its text in the language's file. To check how it
-looks, draw the pages in that language with `skyward-preview --lang`. With each
-page, it says which texts did not fit their place: `cut short in` for a text that
-ends in an ellipsis, `set at 80% in` for a label set smaller to fit its key, button
-or slider, `past the edge in` for a text that runs off the screen, and `overlap in`
-for two texts that run into each other.
+Start a manual build for a specific device in [GitHub Actions](https://github.com/Rainy-C/Skyward/actions/workflows/build.yml). See the [build guide](docs/BUILDING.md) for stock images, artifacts, local development, and translations.
 
 ## License
+
+This repository is maintained by 临江踏雪. See the Git history for upstream contributions.
 
 [GPL-3.0-or-later](LICENSE)

@@ -40,6 +40,8 @@ Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 
 ### 备份和恢复
 
+备份页面提供启动分区、系统分区、data、内部存储、基带与 EFS、基带固件六项。基带固件单独勾选，支持设备上实际存在的 `modem` 或 `modem_firmware` 分区，DTBO 随启动分区备份。
+
 ![系统、应用、照片和 IMEI 都可以备份](slides/zh-CN/out/06-backup.png)
 
 ### 文件管理
@@ -92,9 +94,17 @@ Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 | 小米 13 Ultra | `ishtar` | OS3.0.308.0.WMACNXM（Android 16） |
 | REDMI K60 Pro | `socrates` | OS4.0.0.24.XMKCNXM（Android 17） |
 
-### 🚧 施工中
+### 本仓库近期构建
 
-这些机型的镜像按照各自的原厂固件构建，还没有在真机上试过。屏幕、触摸、WLAN 和振动已经配置好。解密 data 分区所需的程序由 Skyward 在手机上从已安装系统的 init 脚本和服务描述中读出，每个机型的读取结果都用原厂固件核对过，这些程序在这些机型上的运行情况还没有验证。
+| 机型 | 代号 | 构建基线 | 验证情况 |
+| --- | --- | --- | --- |
+| Redmi K90 至尊版 | `warsaw` | `OS4.0.8.0.XHPCNXM` | 已构建，已有真机使用反馈 |
+| 小米 17 Pro | `pandora` | `OS4.0.8.0.XBLCNXM` | 已构建，EFS 备份和校验有真机日志 |
+| Redmi Note 12 Turbo | `marble` | `OS3.0.5.0.VMRCNXM` | 实验构建，待真机验证 |
+
+### 其他固件基线与实验配置
+
+下表保存已有设备配置的原厂固件基线。真机兼容性随设备和系统版本而异。
 
 | 机型 | 代号 | 构建所用的系统版本 |
 | --- | --- | --- |
@@ -119,6 +129,8 @@ Skyward 是使用 Rust 编写的 recovery，从零开始编写。
 | 🚧 REDMI K100 Pro Max | `songyuan` | OS4.0.4.0.XGNCNXM（Android 17） |
 
 ## 安装 Skyward
+
+本仓库的测试构建在 [GitHub Actions](https://github.com/Rainy-C/Skyward/actions/workflows/build.yml) 的 **Artifacts** 栏下载。
 
 Skyward 需要已解锁的 bootloader。从 [临江的下载服务器](https://pub-10b040d8497045ee912d221ff3d1dce6.r2.dev/skyward/) 下载对应机型的 zip，每个文件都标有机型和代号，例如 Xiaomi 17 Ultra (nezha)。使用 `SHA256SUMS` 核对并解压之后，在手机处于 fastboot 模式的时候，把其中的镜像刷入当前运行槽位的 recovery 分区：
 
@@ -151,67 +163,23 @@ Skyward 可以在手机自身分区中的系统旁边安装第二系统，主系
 
 正在运行的系统也可以请求切换：在 misc 中写入 `boot-recovery` 和 `--switch_system=installed`，或者 `--switch_system=` 加上第二系统的 `id`，然后重启到 recovery。bootloader 仍然启动这个槽位的话（小米 13 Ultra 连着 USB 线时可能这样），Skyward 的程序会在下次启动时在 misc 中看到这个请求，先进入 Skyward。
 
+## 仓库结构
+
+| 路径 | 内容 |
+| --- | --- |
+| [`crates/`](crates/) | Rust 工作区，包含 Recovery 主程序、UI、备份、解密、双系统及打包工具 |
+| [`devices/`](devices/) | 按设备代号命名的 TOML 适配配置 |
+| [`resources/`](resources/) | 打包使用的字体及许可证 |
+| [`assets/`](assets/) · [`slides/`](slides/) | README 截图与功能图 |
+| [`docs/`](docs/) | 构建和开发指南 |
+| [`.github/`](.github/) | GitHub Actions 工作流和环境设置 |
+
 ## 构建
 
-Skyward 使用 `rust-toolchain.toml` 指定版本的 Rust 和它的 `aarch64-linux-android` 目标、Android NDK r29 和 [cargo-ndk](https://github.com/bbqsrc/cargo-ndk) 构建。recovery 服务针对手机构建，打包工具针对电脑构建：
-
-```sh
-cargo ndk -t arm64-v8a --platform 30 build --release -p skyward
-cargo build --release -p skyward-pack
-```
-
-第二系统启动时运行的第一个程序在任何动态库可用之前运行，因此构建为静态程序：
-
-```sh
-RUSTFLAGS="-C target-feature=+crt-static" cargo ndk -t arm64-v8a --platform 30 build --release -p skyward-system-init --target-dir target/system-init
-```
-
-打包工具从小米服务器上这个版本的完整更新包中取出原厂 recovery 分区，只读取这个分区所在的部分，并且按照设备配置文件核对 SHA-256：
-
-```sh
-target/release/skyward-pack stock --config devices/nezha.toml --out target/stock/nezha/recovery.img
-```
-
-然后在它的基础上构建镜像：
-
-```sh
-target/release/skyward-pack recovery \
-  --stock target/stock/nezha/recovery.img \
-  --binary target/aarch64-linux-android/release/skyward \
-  --system-init target/system-init/aarch64-linux-android/release/system-init \
-  --config devices/nezha.toml \
-  --font resources/fonts/MiSansVF.ttf \
-  --mono resources/fonts/KirkMono-Regular.ttf \
-  --mono-license resources/fonts/KirkMono-OFL.txt \
-  --out target/skyward-nezha.img
-```
-
-测试和代码检查在电脑上运行；只在手机上运行的代码按照手机目标检查：
-
-```sh
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-cargo ndk -t arm64-v8a --platform 30 clippy --workspace --all-targets -- -D warnings
-```
-
-名称以 `on_the_phone` 开头的测试会创建文件系统、挂载分区、设置加密密钥，这些操作只有手机能够完成。把一台已经进入 Skyward、数据分区已经打开的手机通过 adb 连接到电脑，`cargo ndk` 会把每个测试程序推送到手机上运行，测试逐个执行：
-
-```sh
-cargo ndk -t arm64-v8a --platform 30 test -p skyward -p skyward-block -p skyward-files -p skyward-install -p skyward-mtp -p skyward-vab on_the_phone -- --test-threads=1
-```
-
-`skyward-preview` 无需手机，在电脑上把页面绘制成 PNG 文件：每个页面完整绘制成长截图的样子，覆盖它可能处于的各种状态，另外还有触摸和动画过程中某些时刻的屏幕。`--lang` 按照地区代码选择语言，例如 `en` 或者 `zh-TW`：
-
-```sh
-cargo run --release -p skyward-preview -- target/preview --lang en
-```
-
-### 翻译
-
-每种语言的文字是 `crates/skyward-ui/locales` 里的一个文件，以地区代码命名，例如 `tr.toml`、`pt-BR.toml`。`en.toml` 是参照文件，每条文字上方的注释说明它显示在哪里。构建时会读取全部文件，缺少某条文字，或者花括号里的名称和英文不一致，构建就会停止。
-
-修正翻译时，直接修改对应语言文件里的文字。用 `skyward-preview --lang` 把页面按这种语言绘制出来检查效果：每绘制完一个页面，它会列出这个页面上显示不下的文字：`cut short in` 是以省略号结尾的文字，`set at 80% in` 是为了放进按键、按钮或滑动条而缩小了字号的文字，`past the edge in` 是超出屏幕的文字，`overlap in` 是互相重叠的两段文字。
+在 [GitHub Actions](https://github.com/Rainy-C/Skyward/actions/workflows/build.yml) 手动选择设备构建。原厂镜像、产物下载、本地开发和翻译说明见 [构建指南](docs/BUILDING.zh-CN.md)。
 
 ## 许可证
+
+本仓库由临江踏雪维护，原项目贡献记录见 Git 历史。
 
 [GPL-3.0-or-later](LICENSE)

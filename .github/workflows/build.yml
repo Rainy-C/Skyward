@@ -1,15 +1,12 @@
 name: Build
 
 on:
-  push:
-    branches: ["**"]
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       device:
-        description: Device codename (matching devices/<codename>.toml)
+        description: "Required device codename (warsaw, pandora, marble)"
         required: true
-        default: warsaw
+        type: string
       stock_version:
         description: Optional exact stock firmware version for an uploaded recovery image
         required: false
@@ -23,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.device || 'warsaw' }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.device }}
   cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 env:
@@ -31,10 +28,10 @@ env:
 
 jobs:
   recovery:
-    name: Build Recovery for ${{ inputs.device || 'warsaw' }}
+    name: Build Recovery for ${{ inputs.device }}
     runs-on: ubuntu-24.04
     env:
-      DEVICE: ${{ inputs.device || 'warsaw' }}
+      DEVICE: ${{ inputs.device }}
     outputs:
       name: ${{ steps.pack.outputs.name }}
       device: ${{ steps.validate.outputs.device }}
@@ -87,8 +84,32 @@ jobs:
           STOCK_SHA256: ${{ inputs.stock_sha256 }}
         run: |
           if [[ -z "$STOCK_VERSION" && -z "$STOCK_SHA256" ]]; then
-            tools/skyward-pack stock --config "devices/$DEVICE.toml" >> "$GITHUB_OUTPUT"
-            echo "uploaded=false" >> "$GITHUB_OUTPUT"
+            if ! python3 -c 'import sys, tomllib; sys.exit(not tomllib.load(open(sys.argv[1], "rb"))["stock"].get("image"))' "devices/$DEVICE.toml"; then
+              tools/skyward-pack stock --config "devices/$DEVICE.toml" >> "$GITHUB_OUTPUT"
+              echo "uploaded=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import os, pathlib, re, tomllib
+
+          device = os.environ["DEVICE"]
+          stock = tomllib.loads(pathlib.Path(f"devices/{device}.toml").read_text())["stock"]
+          version = stock["version"]
+          digest = stock["recovery"]
+          if not re.fullmatch(r"OS[0-9]+(\.[0-9]+){3}\.[A-Z0-9]+", version):
+              raise SystemExit("Invalid stock version in device configuration")
+          if not re.fullmatch(r"[a-f0-9]{64}", digest):
+              raise SystemExit("Invalid stock recovery SHA256 in device configuration")
+          print(f"version={version}")
+          print(f"recovery={digest}")
+
+          tag = f"stock-{device}-{version}"
+          url = f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}/releases/download/{tag}/recovery.img'
+          if stock["image"] != url:
+              raise SystemExit(f"Expected the stock recovery image at {url}")
+          print(f"tag={tag}")
+          print("uploaded=true")
+          PY
           else
             if [[ ! "$STOCK_VERSION" =~ ^OS[0-9]+(\.[0-9]+){3}\.[A-Z0-9]+$ || ! "$STOCK_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]; then
               echo "::error::Provide a valid firmware version and SHA256 together"

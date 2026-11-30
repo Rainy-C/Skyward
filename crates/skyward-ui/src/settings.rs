@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 pub const WAIT_MS: u64 = 2000;
 
 /// The parts a backup takes, by name, in the order of the backup page.
-const PARTS: [&str; 5] = ["boot", "system", "data", "media", "modem"];
+const PARTS: [&str; 6] = ["boot", "system", "data", "media", "modem", "modem_firmware"];
 /// Where a backup goes, by name.
 const STORAGE: &str = "storage";
 const USB_DRIVE: &str = "usb_drive";
@@ -76,7 +76,7 @@ pub struct Install {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Backup {
-    /// The parts it takes: boot, system, data and modem.
+    /// The parts it takes, by name.
     pub parts: Vec<String>,
     /// Where it goes: storage, or usb_drive.
     pub to: String,
@@ -330,7 +330,7 @@ mod tests {
             file_transfer: false,
             check_signature: true,
             keep_recovery: false,
-            backup: [false, true, true, true, false],
+            backup: [false, true, true, true, false, true],
             backup_to: Place::UsbDrive,
             compress: true,
             verify: false,
@@ -350,7 +350,7 @@ mod tests {
     #[test]
     fn each_value_is_kept_as_what_it_means() {
         let system = Some(SystemZone::named("Europe/Rome").unwrap());
-        let state = State { screen_off: 3, time_zone: zone("Asia/Hong_Kong"), system_zone: system, backup: [true, false, false, false, true], ..State::default() };
+        let state = State { screen_off: 3, time_zone: zone("Asia/Hong_Kong"), system_zone: system, backup: [true, false, false, false, true, false], ..State::default() };
         let text = Settings::of(&state).text();
         let json: serde_json::Value = serde_json::from_str(&text).unwrap();
         assert_eq!(json["screen_off"], 120, "two minutes, in seconds");
@@ -363,6 +363,19 @@ mod tests {
         assert!(json.get("language").is_none(), "no language is chosen until one is");
         let never = Settings::of(&State { screen_off: SCREEN_OFF.len() - 1, ..State::default() });
         assert_eq!(never.screen_off, 0, "a screen that stays on");
+    }
+
+    #[test]
+    fn modem_firmware_selection_is_saved_and_old_settings_remain_compatible() {
+        let mut state = State::default();
+        Settings::read(r#"{ "backup": { "parts": ["boot", "modem"] } }"#).unwrap().apply(&mut state);
+        assert_eq!(state.backup, [true, false, false, false, true, false]);
+        state.backup[5] = true;
+        let settings = Settings::of(&state);
+        assert_eq!(settings.backup.parts, ["boot", "modem", "modem_firmware"]);
+        let mut restored = State::default();
+        Settings::read(&settings.text()).unwrap().apply(&mut restored);
+        assert_eq!(restored.backup, state.backup);
     }
 
     #[test]
@@ -396,7 +409,7 @@ mod tests {
         assert_eq!((state.screen_off, state.time_zone, state.backup_to, state.logs_to), (start.screen_off, start.time_zone, start.backup_to, start.logs_to));
         assert!(!state.language_chosen);
         assert_eq!(state.system_zone, None, "a zone the recovery carries no rules for");
-        assert_eq!(state.backup, [true, false, false, false, false], "a part this version has not is left out");
+        assert_eq!(state.backup, [true, false, false, false, false, false], "a part this version has not is left out");
         assert_eq!(state.logs, [false, true]);
     }
 

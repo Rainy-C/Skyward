@@ -86,15 +86,18 @@ pub struct DeviceConfig {
     pub stock: Option<Stock>,
 }
 
-/// The stock build a recovery is made on: the phone maker's full update
-/// package of it, whose recovery partition the recovery is built on top
-/// of, and that partition as it should come out of the package.
+/// The stock build a recovery is made on: its full update package or an
+/// uploaded copy of its recovery partition, and the partition's SHA-256.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Stock {
     /// The build's version, such as OS4.0.4.0.XPACNXM.
     pub version: String,
-    /// Where the package is downloaded from, over HTTPS.
+    /// Where the full OTA package is downloaded from, over HTTPS.
+    #[serde(default)]
     pub package: String,
+    /// An uploaded stock recovery image, instead of a full OTA package.
+    #[serde(default)]
+    pub image: Option<String>,
     /// The recovery partition's SHA-256, in lowercase hex.
     pub recovery: String,
 }
@@ -580,13 +583,23 @@ impl DeviceConfig {
             }
         }
         if let Some(stock) = &cfg.stock {
-            let name = stock.package.rsplit('/').next().unwrap_or_default();
-            ensure!(
-                stock.package.starts_with("https://") && name.ends_with(".zip") && name.contains(&stock.version) && !stock.version.is_empty(),
-                "[stock] package: {} is not an HTTPS address of the full package of {}",
-                stock.package,
-                stock.version
-            );
+            if let Some(image) = &stock.image {
+                let suffix = format!("/releases/download/stock-{}-{}/recovery.img", cfg.device.codename, stock.version);
+                ensure!(
+                    stock.package.is_empty() && !stock.version.is_empty()
+                        && image.starts_with("https://github.com/") && image.ends_with(&suffix),
+                    "[stock] image: {} is not a matching HTTPS stock recovery release, or an OTA package was also specified",
+                    image
+                );
+            } else {
+                let name = stock.package.rsplit('/').next().unwrap_or_default();
+                ensure!(
+                    stock.package.starts_with("https://") && name.ends_with(".zip") && name.contains(&stock.version) && !stock.version.is_empty(),
+                    "[stock] package: {} is not an HTTPS address of the full package of {}",
+                    stock.package,
+                    stock.version
+                );
+            }
             ensure!(
                 stock.recovery.len() == 64 && stock.recovery.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
                 "[stock] recovery: {} is not a SHA-256 in lowercase hex",
@@ -839,6 +852,17 @@ mod tests {
         let other = ok.replace("version = \"OS1.0.1.0", "version = \"OS1.0.2.0");
         assert!(DeviceConfig::parse(&format!("{other}recovery = \"{hash}\"\n")).is_err(), "the package of another build");
         assert_eq!(DeviceConfig::parse("[device]\ncodename = \"x\"\n").unwrap().stock, None);
+    }
+
+    #[test]
+    fn an_uploaded_stock_recovery_is_bound_to_the_device_and_version() {
+        let text = "[device]\ncodename = \"x\"\n[stock]\nversion = \"OS1.0.1.0.XXXCNXM\"\nimage = \"https://github.com/owner/repo/releases/download/stock-x-OS1.0.1.0.XXXCNXM/recovery.img\"\nrecovery = \"faa425b10231a0cfe2d74ff34f344f032ee2d891ea5e9420bf4e67cd86d622a7\"\n";
+        assert!(DeviceConfig::parse(text).is_ok());
+        assert!(DeviceConfig::parse(&text.replace("stock-x-", "stock-y-")).is_err());
+        assert!(DeviceConfig::parse(&text.replace("stock-x-OS1.0.1.0", "stock-x-OS1.0.2.0")).is_err());
+        assert!(DeviceConfig::parse(&text.replace("https://", "http://")).is_err());
+        assert!(DeviceConfig::parse(&text.replace("faa425", "FAA425")).is_err());
+        assert!(DeviceConfig::parse(&format!("{text}package = \"https://example.com/OS1.0.1.0.XXXCNXM.zip\"\n")).is_err());
     }
 
     #[test]

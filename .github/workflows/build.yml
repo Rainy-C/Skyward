@@ -10,6 +10,14 @@ on:
         description: Device codename (matching devices/<codename>.toml)
         required: true
         default: warsaw
+      stock_version:
+        description: Optional exact stock firmware version for an uploaded recovery image
+        required: false
+        type: string
+      stock_sha256:
+        description: Optional SHA256 of recovery.img uploaded to stock-DEVICE-VERSION prerelease
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -72,17 +80,57 @@ jobs:
           mkdir tools
           cp target/aarch64-linux-android/release/skyward target/release/skyward-pack tools/
           cp target/system-init/aarch64-linux-android/release/system-init tools/
-      - name: Read the stock build the recovery is made on
+      - name: Select stock recovery source
         id: stock
-        run: tools/skyward-pack stock --config "devices/$DEVICE.toml" >> "$GITHUB_OUTPUT"
+        env:
+          STOCK_VERSION: ${{ inputs.stock_version }}
+          STOCK_SHA256: ${{ inputs.stock_sha256 }}
+        run: |
+          if [[ -z "$STOCK_VERSION" && -z "$STOCK_SHA256" ]]; then
+            tools/skyward-pack stock --config "devices/$DEVICE.toml" >> "$GITHUB_OUTPUT"
+            echo "uploaded=false" >> "$GITHUB_OUTPUT"
+          else
+            if [[ ! "$STOCK_VERSION" =~ ^OS[0-9]+(\.[0-9]+){3}\.[A-Z0-9]+$ || ! "$STOCK_SHA256" =~ ^[a-fA-F0-9]{64}$ ]]; then
+              echo "::error::Provide a valid firmware version and SHA256 together"
+              exit 1
+            fi
+            export STOCK_SHA256="${STOCK_SHA256,,}"
+            export STOCK_TAG="stock-$DEVICE-$STOCK_VERSION"
+            python3 - <<'PY'
+          import os, pathlib, re, tomllib
+          p = pathlib.Path("devices") / (os.environ["DEVICE"] + ".toml")
+          s = p.read_text()
+          tag = os.environ["STOCK_TAG"]
+          url = f'https://github.com/{os.environ["GITHUB_REPOSITORY"]}/releases/download/{tag}/recovery.img'
+          section = '[stock]\nversion = "' + os.environ["STOCK_VERSION"] + '"\npackage = "' + url + '"\nrecovery = "' + os.environ["STOCK_SHA256"] + '"\n\n'
+          s, n = re.subn(r'(?ms)^\[stock\][^\n]*\n.*?(?=^\[|\Z)', lambda _: section, s)
+          if n != 1:
+              raise SystemExit("Expected one stock configuration section")
+          tomllib.loads(s)
+          p.write_text(s)
+          PY
+            echo "version=$STOCK_VERSION" >> "$GITHUB_OUTPUT"
+            echo "recovery=$STOCK_SHA256" >> "$GITHUB_OUTPUT"
+            echo "tag=$STOCK_TAG" >> "$GITHUB_OUTPUT"
+            echo "uploaded=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Restore the stock recovery
         id: cache
         uses: actions/cache@v6
         with:
           path: stock/recovery.img
           key: stock-recovery-${{ steps.stock.outputs.recovery }}
+      - name: Download uploaded stock recovery
+        if: steps.cache.outputs.cache-hit != 'true' && steps.stock.outputs.uploaded == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STOCK_TAG: ${{ steps.stock.outputs.tag }}
+        run: |
+          mkdir -p stock
+          gh release download "$STOCK_TAG" --pattern recovery.img --dir stock
       - name: Take the recovery partition out of the stock package
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.cache.outputs.cache-hit != 'true' && steps.stock.outputs.uploaded == 'false'
         run: tools/skyward-pack stock --config "devices/$DEVICE.toml" --out stock/recovery.img
       - name: Check the stock recovery
         env:

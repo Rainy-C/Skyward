@@ -144,10 +144,13 @@ pub struct BackupTask {
     /// calibration, and what of the data partition its own secure world
     /// keeps in step, which a backup leaves out.
     pub efs: Vec<String>,
+    pub efs_optional: Vec<String>,
     pub skipped: Vec<String>,
 }
 
 pub struct RestoreTask {
+    pub efs: Vec<String>,
+    pub efs_optional: Vec<String>,
     pub folder: PathBuf,
     /// Which of [`Part::ALL`] to restore.
     pub parts: [bool; 5],
@@ -364,6 +367,30 @@ fn no_update() -> Result<()> {
     Ok(())
 }
 
+fn efs_sources(required: &[String], optional: &[String]) -> Result<Vec<(String, PathBuf, u64)>> {
+    ensure!(!required.is_empty(), "EFS backup is not configured for this phone");
+    let mut sources = Vec::new();
+    let mut devices = BTreeSet::new();
+    for (name, is_required) in required.iter().map(|name| (name, true)).chain(optional.iter().map(|name| (name, false))) {
+        let device = partition(name);
+        match fs::symlink_metadata(&device) {
+            Ok(_) => {}
+            Err(e) if !is_required && e.kind() == ErrorKind::NotFound => {
+                skyward_sys::kmsg(&format!("EFS optional partition {name} is absent"))?;
+                continue;
+            }
+            Err(e) => return Err(e).with_context(|| format!("locate EFS partition {name} at {}", device.display())),
+        }
+        let dev = skyward_block::devnum(&device).with_context(|| format!("resolve EFS partition {name}"))?;
+        ensure!(devices.insert(dev), "EFS partition {name} aliases another partition");
+        let size = skyward_block::size_bytes(&device).with_context(|| format!("measure EFS partition {name}"))?;
+        ensure!(size > 0, "EFS partition {name} has zero bytes");
+        skyward_sys::kmsg(&format!("EFS partition {name}: {size} bytes at {}", device.display()))?;
+        sources.push((name.clone(), device, size));
+    }
+    Ok(sources)
+}
+
 fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<PathBuf> {
     let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
     let [boot, system, data, media, efs] = t.parts;
@@ -405,12 +432,13 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<Pa
         needed += entries * ENTRY_BYTES;
     }
     if efs {
-        for name in &t.efs {
-            let device = partition(name);
-            ensure!(device.exists(), "the phone has no partition {name}");
-            let size = skyward_block::size_bytes(&device)?;
-            plan.push((Part::Efs, name.clone(), Source::Block(device), size));
+        for (name, device, size) in efs_sources(&t.efs, &t.efs_optional)? {
+            plan.push((Part::Efs, name, Source::Block(device), size));
         }
+    }
+    ensure!(!plan.is_empty(), "nothing to back up");
+    for (part, selected) in Part::ALL.into_iter().zip(t.parts) {
+        ensure!(!selected || plan.iter().any(|item| item.0 == part), "no partitions or files found for {part:?}");
     }
     // Compressed, what the files take is not known until they are written.
     needed += plan.iter().map(|p| p.3).sum::<u64>();
@@ -419,10 +447,11 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<Pa
         return Err(Refusal::Room { needed, free }.into());
     }
     tell(Event::Plan(plan.iter().map(|(_, name, _, size)| (name.clone(), *size)).collect()));
+    let folder = t.into.join(&t.stamp);
+    ensure!(!folder.try_exists()?, "backup folder already exists: {}", folder.display());
     if let Some(at) = &t.remount {
         mount::remount_writable(at, true)?;
     }
-    let folder = t.into.join(&t.stamp);
     let made = (|| -> Result<()> {
         skyward_files::make_folders(&folder, t.ownership)?;
         let mut items = Vec::new();
@@ -457,12 +486,21 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<Pa
                         .context("back up internal storage's files")?;
                 }
             }
-            items.push(Item { part: *part, name: name.clone(), stored: writer.finish()? });
+            let stored = writer.finish().with_context(|| format!("finish backing up {name}"))?;
+            ensure!(stored.size > 0 && stored.stored > 0 && !stored.files.is_empty(), "empty backup of {name}");
+            if matches!(source, Source::Block(_) | Source::Logical(_)) {
+                ensure!(stored.size == *size, "{name}: backed up {} of {size} bytes", stored.size);
+            }
+            if *part == Part::Efs {
+                skyward_sys::kmsg(&format!("EFS backup {name}: read {} bytes, stored {} bytes in {} files", stored.size, stored.stored, stored.files.len()))?;
+            }
+            items.push(Item { part: *part, name: name.clone(), stored });
         }
-        if t.verify {
-            for (k, item) in items.iter().enumerate() {
-                let mut telling = Telling::new(tell, k, item.stored.size, true);
-                check(&folder, &item.stored, cancel, &mut telling).with_context(|| format!("check {}", item.name))?;
+        for (k, item) in items.iter().enumerate().filter(|(_, item)| t.verify || item.part == Part::Efs) {
+            let mut telling = Telling::new(tell, k, item.stored.size, true);
+            check(&folder, &item.stored, cancel, &mut telling).with_context(|| format!("check {}", item.name))?;
+            if item.part == Part::Efs {
+                skyward_sys::kmsg(&format!("EFS backup {}: SHA-256 verification passed", item.name))?;
             }
         }
         let data_key = if data { Some(data_key()?) } else { None };
@@ -503,9 +541,8 @@ fn backup(t: BackupTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<Pa
 fn check(folder: &Path, stored: &Stored, cancel: &AtomicBool, telling: &mut Telling) -> Result<()> {
     let mut reader = Reader::open(folder, stored);
     copy(&mut reader, &mut io::sink(), stored.size, cancel, telling)?;
-    let mut rest = Vec::new();
-    reader.read_to_end(&mut rest).context("read")?;
-    ensure!(rest.is_empty(), "the backup holds more than was stored");
+    let mut rest = [0u8; 1];
+    ensure!(reader.read(&mut rest).context("read")? == 0, "the backup holds more than was stored");
     reader.check(stored)
 }
 
@@ -537,6 +574,15 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
     let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;
     let mut items: Vec<&Item> = manifest.items.iter().filter(|i| t.parts[index(i.part)]).collect();
     ensure!(!items.is_empty(), "nothing chosen to restore is in the backup");
+    for (part, selected) in Part::ALL.into_iter().zip(t.parts) {
+        ensure!(!selected || items.iter().any(|item| item.part == part), "no {part:?} items in the backup");
+    }
+    if t.parts[index(Part::Efs)] {
+        let expected = efs_sources(&t.efs, &t.efs_optional)?;
+        let actual: BTreeSet<&str> = items.iter().filter(|i| i.part == Part::Efs).map(|i| i.name.as_str()).collect();
+        let expected_names: BTreeSet<&str> = expected.iter().map(|(name, _, _)| name.as_str()).collect();
+        ensure!(actual == expected_names, "EFS partition set does not match this phone: backup {actual:?}, phone {expected_names:?}");
+    }
     items.sort_by_key(|i| RESTORE_ORDER.iter().position(|&p| p == i.part));
     // All that can be seen before anything is written.
     let system = items.iter().any(|i| i.part == Part::System);
@@ -547,6 +593,9 @@ fn restore(t: RestoreTask, tell: &dyn Fn(Event), cancel: &AtomicBool) -> Result<
     for item in &items {
         match item.part {
             Part::Boot | Part::Efs => {
+                if item.part == Part::Boot {
+                    ensure!(BOOT.contains(&item.name.as_str()), "unknown boot partition {}", item.name);
+                }
                 let device = target(item, slot);
                 ensure!(device.exists(), "the phone has no partition {}", device.display());
                 let size = skyward_block::size_bytes(&device)?;

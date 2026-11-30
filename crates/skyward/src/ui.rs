@@ -2953,6 +2953,7 @@ impl Pages<'_> {
             system: self.info.os_version.clone(),
             android: self.info.android.clone(),
             efs: self.cfg.backup.efs.clone(),
+            efs_optional: self.cfg.backup.efs_optional.clone(),
             skipped: self.cfg.backup.data_skipped.clone(),
         };
         self.backuper = Some(backup::Worker::start(backup::Task::Backup(task))?);
@@ -2969,6 +2970,8 @@ impl Pages<'_> {
             return Ok(());
         }
         let task = backup::RestoreTask {
+            efs: self.cfg.backup.efs.clone(),
+            efs_optional: self.cfg.backup.efs_optional.clone(),
             folder: backups_in(place).join(name),
             parts,
             device: self.cfg.device.codename.clone(),

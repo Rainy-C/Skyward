@@ -70,6 +70,10 @@ libraries = ["/system/lib64", "/vendor/lib64"]
 service = "android.hardware.wifi.supplicant.ISupplicant/default"
 probe = "http://connect.rom.miui.com/generate_204"
 
+[backup]
+efs = ["modemst1", "modemst2", "fsg"]
+efs_optional = ["fsc", "persist"]
+
 # The update server the stock updater of the Chinese system asks.
 [update]
 server = "https://update.miui.com/updates/miotaV3.php"

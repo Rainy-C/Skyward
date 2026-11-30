@@ -93,12 +93,23 @@ impl Manifest {
             path.display(),
             manifest.format
         );
+        manifest.validate().with_context(|| format!("read {}", path.display()))?;
         Ok(manifest)
+    }
+
+    fn validate(&self) -> Result<()> {
+        ensure!(!self.items.is_empty(), "empty backup");
+        for (index, item) in self.items.iter().enumerate() {
+            ensure!(item.stored.size > 0 && item.stored.stored > 0 && !item.stored.files.is_empty(), "empty backup item {}", item.name);
+            ensure!(!self.items[..index].iter().any(|other| other.part == item.part && other.name == item.name), "duplicate backup item {}", item.name);
+        }
+        Ok(())
     }
 
     /// Write it into the backup's `folder`, given what `ownership` says.
     pub fn write(&self, folder: &Path, ownership: Ownership) -> Result<()> {
         let path = folder.join(MANIFEST);
+        self.validate()?;
         let text = toml::to_string(self).context("write the manifest")?;
         let mut file = skyward_files::make_file(&path, ownership)?;
         file.write_all(text.as_bytes()).with_context(|| format!("write {}", path.display()))?;
@@ -120,6 +131,17 @@ impl Manifest {
 mod tests {
     use super::*;
     use store::Stored;
+
+    #[test]
+    fn an_empty_manifest_is_rejected() {
+        let at = std::env::temp_dir().join(format!("skyward-empty-manifest-{}", std::process::id()));
+        std::fs::create_dir_all(&at).unwrap();
+        let m = Manifest { format: FORMAT, device: "pandora".into(), made: 0, slot: "_a".into(), system: None, android: None, data_key: None, items: vec![] };
+        assert!(m.write(&at, Ownership::Kept).is_err());
+        std::fs::write(at.join(MANIFEST), toml::to_string(&m).unwrap()).unwrap();
+        assert!(Manifest::read(&at).is_err());
+        std::fs::remove_dir_all(&at).unwrap();
+    }
 
     #[test]
     fn a_manifest_reads_back_as_written() {

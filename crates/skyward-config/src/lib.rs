@@ -189,6 +189,8 @@ pub struct Backup {
     /// own identity, and the sensors' calibration.
     #[serde(default)]
     pub efs: Vec<String>,
+    #[serde(default)]
+    pub efs_optional: Vec<String>,
     /// Folders in the data partition, from its top, that the phone's own
     /// secure world keeps in step with itself, as its own storage and the
     /// fingerprint templates: an older copy written back would not open.
@@ -522,9 +524,12 @@ impl DeviceConfig {
                 "[wipe] logs: {log} is not a folder inside {DATA}"
             );
         }
-        for name in &cfg.backup.efs {
-            ensure!(!name.is_empty() && !name.contains('/'), "[backup] efs: {name} is not a partition's name");
+        let mut efs_names = std::collections::BTreeSet::new();
+        for name in cfg.backup.efs.iter().chain(&cfg.backup.efs_optional) {
+            ensure!(!name.is_empty() && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'), "[backup] efs: {name} is not a partition's name");
+            ensure!(efs_names.insert(name), "[backup] duplicate EFS partition {name}");
         }
+        ensure!(cfg.backup.efs_optional.is_empty() || !cfg.backup.efs.is_empty(), "[backup] optional EFS partitions require a nonempty efs list");
         if let Some(firmware) = &cfg.firmware {
             let name = &firmware.partition;
             ensure!(!name.is_empty() && !name.contains('/'), "[firmware] partition: {name} is not a partition's name");
@@ -913,6 +918,16 @@ mod tests {
         assert!(DeviceConfig::parse(later).is_err());
         assert_eq!(codename(later).unwrap(), "x");
         assert!(codename("[display]\nwidth = 1440\n").is_err(), "a configuration that names no phone");
+    }
+
+    #[test]
+    fn efs_optional_requires_core_partitions_and_unique_names() {
+        let base = "[device]\ncodename = \"x\"\n[backup]\n";
+        assert!(DeviceConfig::parse(&format!("{base}efs_optional = [\"fsc\"]\n")).is_err());
+        assert!(DeviceConfig::parse(&format!("{base}efs = [\"fsg\"]\nefs_optional = [\"fsg\"]\n")).is_err());
+        assert!(DeviceConfig::parse(&format!("{base}efs = [\"..\"]\n")).is_err());
+        let cfg = DeviceConfig::parse(&format!("{base}efs = [\"fsg\"]\nefs_optional = [\"fsc\"]\n")).unwrap();
+        assert_eq!(cfg.backup.efs_optional, ["fsc"]);
     }
 
     #[test]

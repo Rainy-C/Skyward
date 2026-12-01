@@ -318,11 +318,14 @@ pub struct Modules {
     /// source's modules.dep and load first.
     #[serde(default)]
     pub load: Vec<String>,
+    /// Startup modules whose failure should not prevent key services from starting.
+    #[serde(default)]
+    pub optional: Vec<String>,
 }
 
 impl Default for Modules {
     fn default() -> Self {
-        Self { sources: default_module_sources(), load: Vec::new() }
+        Self { sources: default_module_sources(), load: Vec::new(), optional: Vec::new() }
     }
 }
 

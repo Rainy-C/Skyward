@@ -135,7 +135,18 @@ fn main() -> Result<()> {
                 anyhow::bail!("{} holds {}, which is not a stock recovery", stock.display(), e.name);
             }
             let read = |p: &PathBuf| std::fs::read(p).with_context(|| format!("read {}", p.display()));
-            skyward_config::DeviceConfig::load(&config)?;
+            let device = skyward_config::DeviceConfig::load(&config)?;
+            if device.device.codename == "marble" {
+                const INIT_RC: &str = "system/etc/init/hw/init.rc";
+                let entry = rd.find(INIT_RC).context("find marble recovery init.rc")?;
+                let rc = std::str::from_utf8(&entry.data).context("read marble recovery init.rc")?;
+                if !rc.contains("/dev/binderfs") {
+                    const ANCHOR: &str = "    start ueventd\n";
+                    anyhow::ensure!(rc.matches(ANCHOR).count() == 1, "expected one ueventd start in marble recovery init.rc");
+                    let init = format!("{ANCHOR}\n{}", include_str!("marble-binder.rc"));
+                    rd.replace(INIT_RC, rc.replacen(ANCHOR, &init, 1).into_bytes())?;
+                }
+            }
             rd.replace(paths::RECOVERY, read(&binary)?)?;
             // Install scripts look for the commands a stock recovery lacks
             // among its programs, and its unzip there too, a link to ziptool

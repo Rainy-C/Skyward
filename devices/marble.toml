@@ -14,7 +14,8 @@ density = 440
 
 [modules]
 sources = ["vendor_boot", "vendor_dlkm", "vendor", "system_dlkm"]
-load = ["goodix_core", "goodix_3626"]
+# Load the stock Binder driver before starting the key services.
+load = ["binder_gki", "goodix_core", "goodix_3626"]
 
 [touch]
 writes = [{ path = "/sys/class/touch/touch_dev/enable_touch_raw", value = "0" }]

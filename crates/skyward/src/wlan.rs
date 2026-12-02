@@ -620,14 +620,19 @@ impl Station {
     }
 }
 
+pub(crate) fn prepare_firmware(cfg: &Config) -> Result<()> {
+    for file in &cfg.firmware {
+        place(file)?;
+    }
+    Ok(())
+}
+
 /// Load the driver where its interface is not there yet, and bring the
 /// interface up.
 fn bring_up(cfg: &Config, modules: &[PathBuf]) -> Result<()> {
     let net = Path::new("/sys/class/net").join(&cfg.interface);
     if !net.exists() {
-        for file in &cfg.firmware {
-            place(file)?;
-        }
+        prepare_firmware(cfg)?;
         for path in skyward_modules::load(modules, &cfg.modules)? {
             skyward_sys::kmsg(&format!("loaded {}", path.display()))?;
         }

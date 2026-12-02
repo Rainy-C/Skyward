@@ -33,6 +33,10 @@ supplicant = "/vendor/bin/hw/wpa_supplicant"
 libraries = ["/system/lib64", "/vendor/lib64"]
 probe = "http://connect.rom.miui.com/generate_204"
 
+[[wlan.firmware]]
+name = "wlan/qca_cld/qca6490/WCNSS_qcom_cfg.ini"
+path = "/vendor/etc/wifi/qca6490/WCNSS_qcom_cfg.ini"
+
 [backup]
 efs = ["modemst1", "modemst2", "fsg"]
 efs_optional = ["fsc", "persist"]

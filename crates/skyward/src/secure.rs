@@ -208,6 +208,17 @@ fn image(file: &Path) -> Result<(u64, u64)> {
 /// that one file it cannot make sense of leaves it describing nothing.
 pub fn publish_descriptions(wanted: &[String], use_installed_directory: bool) -> Result<()> {
     if use_installed_directory && !Path::new(DIRECTORY_PROGRAM).is_file() {
+        // The installed service manager looks up AIDL labels by the standard
+        // /system path, even though the installed system is mounted in /mnt.
+        let labels = Path::new(RECOVERY_LABELS).join("plat_service_contexts");
+        fs::create_dir_all(RECOVERY_LABELS).with_context(|| format!("make {RECOVERY_LABELS}"))?;
+        fs::set_permissions(RECOVERY_LABELS, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .with_context(|| format!("open {RECOVERY_LABELS} to every user"))?;
+        let source = Path::new("/mnt/system/system/etc/selinux/plat_service_contexts");
+        fs::copy(source, &labels).with_context(|| format!("copy {} to {}", source.display(), labels.display()))?;
+        fs::set_permissions(&labels, std::os::unix::fs::PermissionsExt::from_mode(0o644))
+            .with_context(|| format!("let the service manager read {}", labels.display()))?;
+        skyward_sys::kmsg("installed the phone's platform AIDL service contexts")?;
         skyward_binder::service::use_system_directory();
         let runtime = bundle(RUNTIME_BUNDLE)?.context("mount the runtime APEX for the installed servicemanager")?;
         anyhow::ensure!(runtime.join(BUNDLE_LOADER).is_file(), "the installed runtime has no linker64");

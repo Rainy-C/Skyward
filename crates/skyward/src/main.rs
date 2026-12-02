@@ -555,6 +555,20 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
         let at = skyward_block::fstab::mount(name)?;
         skyward_sys::kmsg(&format!("{name} is mounted on {}", at.display()))?;
     }
+    // Marble's stock init signals CNSS before loading the WLAN client driver.
+    if cfg.device.codename == "marble" {
+        let wlan = || -> Result<()> {
+            const FS_READY: &str = "/sys/kernel/cnss/fs_ready";
+            std::fs::write(FS_READY, "1").with_context(|| format!("write 1 to {FS_READY}"))?;
+            for path in load_modules(cfg, &["qca_cld3_qca6490".into()])? {
+                skyward_sys::kmsg(&format!("loaded WLAN module {}", path.display()))?;
+            }
+            Ok(())
+        };
+        if let Err(e) = wlan() {
+            skyward_sys::kmsg(&format!("marble WLAN driver setup failed: {e:#}"))?;
+        }
+    }
     for path in load_modules(cfg, &cfg.modules.load)? {
         skyward_sys::kmsg(&format!("loaded {}", path.display()))?;
     }

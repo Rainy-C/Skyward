@@ -29,6 +29,15 @@ mounted = ["persist"]
 efs = ["modemst1", "modemst2", "fsg"]
 efs_optional = ["fsc", "persist"]
 
+[wlan]
+modules = ["qca_cld3_qca6490"]
+writes = [{ path = "/sys/kernel/cnss/fs_ready", value = "1" }]
+interface = "wlan0"
+supplicant = "/vendor/bin/hw/wpa_supplicant"
+libraries = ["/vendor/lib64", "/system/lib64"]
+service = "android.hardware.wifi.supplicant.ISupplicant/default"
+probe = "http://connect.rom.miui.com/generate_204"
+
 [stock]
 version = "OS3.0.5.0.VMRCNXM"
 image = "https://github.com/Rainy-C/Skyward/releases/download/stock-marble-OS3.0.5.0.VMRCNXM/recovery.img"

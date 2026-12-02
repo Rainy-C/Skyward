@@ -206,7 +206,12 @@ fn image(file: &Path) -> Result<(u64, u64)> {
 /// description of one program or in the one a whole partition shares, and
 /// the directory reads the whole of its description directory at once, so
 /// that one file it cannot make sense of leaves it describing nothing.
-pub fn publish_descriptions(wanted: &[String]) -> Result<()> {
+pub fn publish_descriptions(wanted: &[String], use_installed_directory: bool) -> Result<()> {
+    if use_installed_directory && !Path::new(DIRECTORY_PROGRAM).is_file() {
+        let runtime = bundle(RUNTIME_BUNDLE)?.context("mount the runtime APEX for the installed servicemanager")?;
+        anyhow::ensure!(runtime.join(BUNDLE_LOADER).is_file(), "the installed runtime has no linker64");
+        anyhow::ensure!(Path::new("/mnt/system/system/bin/servicemanager").is_file(), "the installed system has no servicemanager");
+    }
     let into = Path::new(RECOVERY_DESCRIPTIONS);
     fs::create_dir_all(into).with_context(|| format!("make {}", into.display()))?;
     // Both directories read these as the users their init scripts name,
@@ -263,7 +268,7 @@ pub fn publish_descriptions(wanted: &[String]) -> Result<()> {
         // those services again, as the installed system's init does
         // whenever its directory restarts.
         let registered = registered()?;
-        let was = crate::services::running(DIRECTORY_PROGRAM);
+        let was = directory_pid();
         skyward_sys::set_prop("ctl.restart", DIRECTORY_SERVICE).context("have the service directory start again")?;
         answering_again(was)?;
         register_again(&registered)?;
@@ -274,7 +279,7 @@ pub fn publish_descriptions(wanted: &[String]) -> Result<()> {
 /// What has registered with the service directory, each with the init
 /// service whose process serves it; the directory's own entry is left out.
 fn registered() -> Result<Vec<(String, String)>> {
-    let Some(directory) = crate::services::running(DIRECTORY_PROGRAM) else { return Ok(Vec::new()) };
+    let Some(directory) = directory_pid() else { return Ok(Vec::new()) };
     let binder = skyward_binder::driver::Binder::open()?;
     let started = skyward_sys::props(SERVICE_PIDS);
     let mut out = Vec::new();
@@ -349,10 +354,18 @@ fn say_framework(dir: &Path) -> Result<usize> {
 /// Wait until the service directory is a new process and takes calls
 /// again. init is only asked to restart it, so for a moment the one that
 /// has not read the new descriptions is still the one answering.
+fn directory_pid() -> Option<u32> {
+    // For the installed-system fallback, /proc/PID/exe points to linker64.
+    skyward_sys::prop("init.svc_debug_pid.servicemanager")
+        .and_then(|pid| pid.parse::<u32>().ok())
+        .filter(|&pid| pid > 0)
+        .or_else(|| crate::services::running(DIRECTORY_PROGRAM))
+}
+
 fn answering_again(was: Option<u32>) -> Result<()> {
     let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
     loop {
-        let now = crate::services::running(DIRECTORY_PROGRAM);
+        let now = directory_pid();
         // Looking the directory up in itself answers nothing, and that it
         // answers at all is the whole question.
         if now.is_some() && now != was && crate::services::reachable() {

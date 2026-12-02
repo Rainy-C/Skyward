@@ -147,6 +147,9 @@ fn main() -> Result<()> {
                     rd.replace(INIT_RC, rc.replacen(ANCHOR, &init, 1).into_bytes())?;
                 }
             }
+            if device.device.codename == "marble" && rd.find("system/bin/servicemanager").is_none() {
+                rd.add("system/etc/init/servicemanager.rc", 0o644, include_bytes!("marble-servicemanager.rc").to_vec())?;
+            }
             rd.replace(paths::RECOVERY, read(&binary)?)?;
             // Install scripts look for the commands a stock recovery lacks
             // among its programs, and its unzip there too, a link to ziptool

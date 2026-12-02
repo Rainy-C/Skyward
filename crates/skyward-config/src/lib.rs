@@ -128,7 +128,8 @@ pub struct Wlan {
     /// The service it registers with the service directory as it starts,
     /// which the directory takes only from a program the running system
     /// describes.
-    pub service: String,
+    #[serde(default)]
+    pub service: Option<String>,
     /// The page the stock system asks over plain HTTP to tell whether a
     /// network reaches the internet, which answers 204 with nothing.
     pub probe: String,
@@ -963,7 +964,7 @@ mod tests {
         assert_eq!(wlan.firmware[1].partition.as_deref(), Some("persist"));
         assert_eq!(wlan.firmware[1].path, "kiwi_v2/wlan_mac.bin");
         assert_eq!(wlan.interface, "wlan0");
-        assert_eq!(wlan.service, "android.hardware.wifi.supplicant.ISupplicant/default");
+        assert_eq!(wlan.service.as_deref(), Some("android.hardware.wifi.supplicant.ISupplicant/default"));
         assert_eq!(wlan.probe, "http://connect.rom.miui.com/generate_204");
         assert_eq!(cfg.update.expect("its update server is known").server, "https://update.miui.com/updates/miotaV3.php");
     }

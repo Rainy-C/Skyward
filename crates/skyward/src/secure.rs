@@ -208,6 +208,7 @@ fn image(file: &Path) -> Result<(u64, u64)> {
 /// that one file it cannot make sense of leaves it describing nothing.
 pub fn publish_descriptions(wanted: &[String], use_installed_directory: bool) -> Result<()> {
     if use_installed_directory && !Path::new(DIRECTORY_PROGRAM).is_file() {
+        skyward_binder::service::use_system_directory();
         let runtime = bundle(RUNTIME_BUNDLE)?.context("mount the runtime APEX for the installed servicemanager")?;
         anyhow::ensure!(runtime.join(BUNDLE_LOADER).is_file(), "the installed runtime has no linker64");
         anyhow::ensure!(Path::new("/mnt/system/system/bin/servicemanager").is_file(), "the installed system has no servicemanager");

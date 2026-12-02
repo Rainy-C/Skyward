@@ -569,6 +569,31 @@ fn bring_up(cfg: &DeviceConfig, slot: skyward_vab::Slot, found: Result<keys::Fou
             skyward_sys::kmsg(&format!("marble WLAN driver setup failed: {e:#}"))?;
         }
     }
+    if cfg.device.codename == "marble"
+        && !Path::new("/sys/devices/platform/goodix_ts.0").is_dir()
+        && Path::new("/sys/module/goodix_core").is_dir()
+    {
+        let reload = || -> Result<()> {
+            let vendor = skyward_modules::source_dir("vendor")?;
+            let graph = skyward_modules::parse_dep(&vendor)?;
+            let requested = ["goodix_core.ko".to_owned()];
+            for name in graph.load_order(&requested) {
+                anyhow::ensure!(graph.resolve_path(&name).is_some(), "missing {name} in {}", vendor.display());
+            }
+            anyhow::ensure!(vendor.join(&requested[0]).is_file(), "installed vendor has no goodix_core.ko");
+            let result = unsafe { libc::syscall(libc::SYS_delete_module, c"goodix_core".as_ptr(), libc::O_NONBLOCK) };
+            if result < 0 {
+                return Err(std::io::Error::last_os_error()).context("unload the early Goodix module");
+            }
+            for path in skyward_modules::load(&[vendor], &["goodix_core".into()])? {
+                skyward_sys::kmsg(&format!("loaded Goodix module {}", path.display()))?;
+            }
+            Ok(())
+        };
+        if let Err(e) = reload() {
+            skyward_sys::kmsg(&format!("marble Goodix reload failed: {e:#}"))?;
+        }
+    }
     for path in load_modules(cfg, &cfg.modules.load)? {
         skyward_sys::kmsg(&format!("loaded {}", path.display()))?;
     }

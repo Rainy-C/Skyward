@@ -192,7 +192,16 @@ pub fn steps(phone: &Phone) -> Result<Vec<Step>> {
             .iter()
             .find(|p| p.name == HARDWARE_DIRECTORY && phone.carries(p))
             .context("the phone has hardware services of the older kind, and no directory for them among the programs its scripts name")?;
-        start(&mut out, started(phone, directory, Ready::Property(HARDWARE_DIRECTORY_READY), Vec::new()));
+        let directory = Step::Start(Box::new(started(phone, directory, Ready::Property(HARDWARE_DIRECTORY_READY), Vec::new())));
+        // Marble's Qualcomm services start only after the hardware service
+        // manager is ready, as in the working recovery for this device.
+        if phone.properties.get("ro.product.vendor.device").is_some_and(|device| device == "marble")
+            || phone.properties.get("ro.product.device").is_some_and(|device| device == "marble")
+        {
+            out.insert(0, directory);
+        } else {
+            out.push(directory);
+        }
     }
     let ready = |name: String, kind: Kind| match kind {
         Kind::Aidl => Ready::Service(name),

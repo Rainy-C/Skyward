@@ -232,6 +232,17 @@ pub fn publish_descriptions(wanted: &[String]) -> Result<()> {
     fs::write(&to, skyward_programs::description::offering(&untold)?).with_context(|| format!("write {}", to.display()))?;
     fs::set_permissions(&to, std::os::unix::fs::PermissionsExt::from_mode(0o644)).with_context(|| format!("let every user read {}", to.display()))?;
     let rewritten = say_framework(into)?;
+    // Some stock recoveries leave the service manager stopped. Start it
+    // after publishing the manifests, before sending requests to handle 0.
+    if !crate::services::reachable() {
+        let state = skyward_sys::prop("init.svc.servicemanager").unwrap_or_else(|| "unknown".into());
+        skyward_sys::kmsg(&format!("service directory is not answering (init state: {state}); requesting startup"))?;
+        skyward_sys::set_prop("ctl.start", DIRECTORY_SERVICE).context("have init start the service directory")?;
+        answering_again(None).with_context(|| {
+            let state = skyward_sys::prop("init.svc.servicemanager").unwrap_or_else(|| "unknown".into());
+            format!("wait for the service directory to answer (init state: {state})")
+        })?;
+    }
     // The directory reads the descriptions once and keeps to them, so one
     // that read them before these were written has to start again to see
     // these. One an earlier run of the recovery service had start again

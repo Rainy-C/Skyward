@@ -30,7 +30,8 @@ modules = ["qca_cld3_qca6490"]
 writes = [{ path = "/sys/kernel/cnss/fs_ready", value = "1" }]
 interface = "wlan0"
 supplicant = "/vendor/bin/hw/wpa_supplicant"
-libraries = ["/system/lib64", "/vendor/lib64", "/mnt/system/system/lib64", "/mnt/system/system/lib64/bootstrap", "/mnt/system_ext/lib64"]
+# Use the installed system C++ runtime with its binder libraries.
+libraries = ["/mnt/system/system/lib64", "/vendor/lib64", "/mnt/system/system/lib64/bootstrap", "/mnt/system_ext/lib64", "/system/lib64"]
 probe = "http://connect.rom.miui.com/generate_204"
 
 [[wlan.firmware]]

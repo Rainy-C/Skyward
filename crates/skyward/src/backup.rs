@@ -408,9 +408,26 @@ fn modem_firmware_sources(slot: Slot) -> Result<Vec<(String, PathBuf, u64)>> {
     let mut sources = Vec::new();
     let mut devices = BTreeSet::new();
     let other = if slot.suffix() == "_a" { "_b" } else { "_a" };
-    for base in ["modem", "modem_firmware"] {
-        let active = probe(&format!("{base}{}", slot.suffix()))?;
-        let shared = probe(base)?;
+    for aliases in [&["modem"][..], &["modem_firmware", "modemfirmware"][..]] {
+        let base = aliases[0];
+        let probe_aliases = |suffix: &str| -> Result<Option<(String, PathBuf, (u32, u32))>> {
+            let mut found = None;
+            for alias in aliases {
+                if let Some(candidate) = probe(&format!("{alias}{suffix}"))? {
+                    match &found {
+                        Some((name, _, device)) => ensure!(
+                            *device == candidate.2,
+                            "ambiguous modem firmware partition: {name} and {} point to different devices",
+                            candidate.0
+                        ),
+                        None => found = Some(candidate),
+                    }
+                }
+            }
+            Ok(found)
+        };
+        let active = probe_aliases(slot.suffix())?;
+        let shared = probe_aliases("")?;
         let selected = match (active, shared) {
             (Some(active), Some(shared)) => {
                 ensure!(active.2 == shared.2, "ambiguous modem firmware partition {base}: both slot-specific and shared devices exist");
@@ -418,7 +435,7 @@ fn modem_firmware_sources(slot: Slot) -> Result<Vec<(String, PathBuf, u64)>> {
             }
             (Some(active), None) => Some(active),
             (None, shared) => {
-                ensure!(probe(&format!("{base}{other}"))?.is_none(), "missing active-slot modem firmware partition {base}{}", slot.suffix());
+                ensure!(probe_aliases(other)?.is_none(), "missing active-slot modem firmware partition {base}{}", slot.suffix());
                 shared
             }
         };

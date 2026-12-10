@@ -53,7 +53,11 @@ impl Ramdisk {
     /// boot images carry.
     pub fn decode(compressed: &[u8]) -> Result<Self> {
         let mut cpio = Vec::new();
-        lz4_flex::frame::FrameDecoder::new(compressed).read_to_end(&mut cpio).context("lz4 decode")?;
+        if let Some(blocks) = compressed.strip_prefix(&LZ4_LEGACY_MAGIC.to_le_bytes()) {
+            decode_legacy(blocks, &mut cpio).context("legacy lz4 decode")?;
+        } else {
+            lz4_flex::frame::FrameDecoder::new(compressed).read_to_end(&mut cpio).context("lz4 decode")?;
+        }
         let mut entries = Vec::new();
         let mut rest = Cursor::new(cpio.as_slice());
         loop {
@@ -275,6 +279,25 @@ pub fn lz4_legacy(input: &[u8]) -> Vec<u8> {
     out
 }
 
+// An incompressible legacy block can take more than 8 MiB on disk.
+// The 8 MiB limit applies to the decoded block.
+fn decode_legacy(mut blocks: &[u8], output: &mut Vec<u8>) -> Result<()> {
+    let mut decoded = vec![0; LZ4_LEGACY_BLOCK];
+    while !blocks.is_empty() {
+        let (header, rest) = blocks.split_first_chunk::<4>().context("truncated block header")?;
+        let size = u32::from_le_bytes(*header);
+        if size == LZ4_LEGACY_MAGIC {
+            blocks = rest;
+            continue;
+        }
+        let (block, next) = rest.split_at_checked(size as usize).context("truncated block data")?;
+        let written = lz4_flex::block::decompress_into(block, &mut decoded).context("decode block")?;
+        output.extend_from_slice(&decoded[..written]);
+        blocks = next;
+    }
+    Ok(())
+}
+
 fn lz4_tool(input: &[u8]) -> Result<Vec<u8>> {
     let mut child = Command::new("lz4")
         .args(["-l", "-12", "--favor-decSpeed", "-c"])
@@ -344,6 +367,21 @@ mod tests {
         let mut back = Vec::new();
         lz4_flex::frame::FrameDecoder::new(packed.as_slice()).read_to_end(&mut back).unwrap();
         assert_eq!(back, input);
+    }
+
+    #[test]
+    fn legacy_block_can_be_larger_on_disk_than_its_output() {
+        // One literal-only LZ4 block with 8 MiB of output.
+        let mut block = vec![0xf0];
+        let extra = LZ4_LEGACY_BLOCK - 15;
+        block.extend(std::iter::repeat_n(255, extra / 255));
+        block.push((extra % 255) as u8);
+        block.resize(block.len() + LZ4_LEGACY_BLOCK, 0x5a);
+        let mut stream = (block.len() as u32).to_le_bytes().to_vec();
+        stream.extend(block);
+        let mut decoded = Vec::new();
+        decode_legacy(&stream, &mut decoded).unwrap();
+        assert_eq!(decoded, vec![0x5a; LZ4_LEGACY_BLOCK]);
     }
 
     #[test]

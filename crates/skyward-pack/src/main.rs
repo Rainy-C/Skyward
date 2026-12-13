@@ -129,13 +129,28 @@ fn main() -> Result<()> {
             let size = partition_size(&stock)?;
             let mut img = BootImage::read(&stock)?;
             let mut rd = Ramdisk::decode(&img.ramdisk)?;
-            // A stock recovery ramdisk has no third-party tree; refuse to build
-            // on top of another custom recovery.
-            if let Some(e) = rd.entries.iter().find(|e| e.name == "FFiles" || e.name.starts_with("twres")) {
-                anyhow::bail!("{} holds {}, which is not a stock recovery", stock.display(), e.name);
-            }
             let read = |p: &PathBuf| std::fs::read(p).with_context(|| format!("read {}", p.display()));
             let device = skyward_config::DeviceConfig::load(&config)?;
+            if let Some(e) = rd.entries.iter().find(|e| e.name == "FFiles" || e.name.starts_with("twres")) {
+                // The marble OS4 port ships a custom recovery in its ROM package.
+                // Bind the exception to that exact image so other inputs still use stock validation.
+                const MARBLE_PORT_VERSION: &str = "OS4.0.0.32.XPCCNXM";
+                const MARBLE_PORT_RECOVERY_SHA256: &str =
+                    "6df2fed3e22674b92b5b2e4dae8c8985c7d6f3568fae2174fcdf4b8cdb5cdc8a";
+                let is_marble_port = device.device.codename == "marble"
+                    && device.stock.as_ref().is_some_and(|source| {
+                        source.version == MARBLE_PORT_VERSION
+                            && source.recovery == MARBLE_PORT_RECOVERY_SHA256
+                    })
+                    && hex::encode(Sha256::digest(read(&stock)?)) == MARBLE_PORT_RECOVERY_SHA256;
+                ensure!(
+                    is_marble_port,
+                    "{} holds {}, which is not a stock recovery",
+                    stock.display(),
+                    e.name
+                );
+                println!("Using the recovery supplied with the marble {MARBLE_PORT_VERSION} port");
+            }
             if device.device.codename == "marble" {
                 const INIT_RC: &str = "system/etc/init/hw/init.rc";
                 let entry = rd.find(INIT_RC).context("find marble recovery init.rc")?;
